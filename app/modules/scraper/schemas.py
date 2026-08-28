@@ -14,6 +14,7 @@ class ScrapeRequest(BaseModel):
 class ScrapedProduct(BaseModel):
     product_id: str
     title: str
+    author: str = ""
     price_gbp: float
     total_sales: int
     daily_sales: int

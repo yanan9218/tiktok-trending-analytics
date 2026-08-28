@@ -1,7 +1,8 @@
 """
-爬虫客户端 — 通过 subprocess 在独立进程中运行 Playwright。
+爬虫客户端 — 通过 subprocess 在独立进程中运行"真人模式"采集。
 
-完全隔离事件循环，避免 uvicorn 冲突。
+真人模式：undetected-chromedriver 有头浏览器 + 用户真实 Cookie
++ 模拟真人滚动/等待，从 TikTok 搜索页提取真实视频/商品数据。
 """
 
 from __future__ import annotations
@@ -54,14 +55,15 @@ class TikTokClient:
         # 继承当前 PATH 以便找到 python3.12
         full_env = {**os.environ, **env}
 
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable, str(WORKER_PATH),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            [sys.executable, str(WORKER_PATH)],
+            capture_output=True,
             env=full_env,
             cwd=str(WORKER_PATH.parent),
+            timeout=180,
         )
-        stdout, stderr = await proc.communicate()
+        stdout, stderr = proc.stdout, proc.stderr
 
         # 打印 stderr 日志
         if stderr:

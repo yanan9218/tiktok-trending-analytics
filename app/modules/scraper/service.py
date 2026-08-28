@@ -31,6 +31,7 @@ async def run_scrape(category: str, time_range: str = "7d") -> list[ScrapedProdu
         product = ScrapedProduct(
             product_id=raw_item["product_id"],
             title=raw_item["title"],
+            author=raw_item.get("author", ""),
             price_gbp=raw_item["price_gbp"],
             total_sales=raw_item["total_sales"],
             daily_sales=raw_item["daily_sales"],
@@ -39,7 +40,7 @@ async def run_scrape(category: str, time_range: str = "7d") -> list[ScrapedProdu
             video_count=raw_item["video_count"],
         )
         collected.append(product)
-        await _upsert_product(product)
+        await _upsert_product(product, category)
 
 
     logger.info(
@@ -49,7 +50,7 @@ async def run_scrape(category: str, time_range: str = "7d") -> list[ScrapedProdu
     return collected
 
 
-async def _upsert_product(product: ScrapedProduct) -> None:
+async def _upsert_product(product: ScrapedProduct, category: str = "") -> None:
     """在数据库中插入或更新商品记录。"""
     async with async_session_factory() as session:
         result = await session.execute(
@@ -58,7 +59,9 @@ async def _upsert_product(product: ScrapedProduct) -> None:
         existing = result.scalar_one_or_none()
 
         if existing:
+            existing.category = category or existing.category
             existing.title = product.title
+            existing.author = product.author
             existing.price_gbp = product.price_gbp
             existing.total_sales = product.total_sales
             existing.daily_sales = product.daily_sales
@@ -70,7 +73,8 @@ async def _upsert_product(product: ScrapedProduct) -> None:
                 Product(
                     product_id=product.product_id,
                     title=product.title,
-                    category="",
+                    author=product.author,
+                    category=category,
                     price_gbp=product.price_gbp,
                     total_sales=product.total_sales,
                     daily_sales=product.daily_sales,
@@ -83,5 +87,5 @@ async def _upsert_product(product: ScrapedProduct) -> None:
 
 
 def _max_pages_for_range(time_range: str) -> int:
-    """将时间范围映射为合理的页面深度。"""
-    return {"7d": 5, "30d": 10, "90d": 20}.get(time_range, 5)
+    """将时间范围映射为合理的页面深度（真人模式每页较慢，控制页数）。"""
+    return {"7d": 2, "30d": 3, "90d": 5}.get(time_range, 2)

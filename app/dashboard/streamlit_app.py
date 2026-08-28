@@ -56,7 +56,7 @@ st.title("🇬🇧 TikTok 英国站选品数据分析系统")
 def _render_analysis_page():
     """渲染选品分析主页面：筛选栏 + 商品列表 + 详情面板。"""
     st.markdown(
-        "抓取 TikTok Shop 英国站商品数据，调用 AI 进行爆款潜力评分，"
+        "抓取 TikTok 英国站趋势视频数据（标题/作者/点赞/播放），调用 AI 进行爆款潜力评分，"
         "通过可视化看板辅助选品决策。"
     )
 
@@ -66,8 +66,8 @@ def _render_analysis_page():
     with col1:
         category = st.text_input(
             "产品类目",
-            value="Beauty Tools",
-            placeholder="例如: Beauty Tools, Fitness, Home Decor",
+            value="outdoor",
+            placeholder="例如: outdoor, Beauty Tools, Fitness",
             help="输入 TikTok Shop 英国站的产品类目关键词",
         )
 
@@ -159,21 +159,33 @@ def _render_analysis_page():
         col_main, col_detail = st.columns([7, 5])
 
         with col_main:
-            st.subheader(f"📊 分析结果 — 共 {len(df)} 款商品，按 AI 评分排序")
+            st.subheader(f"📊 分析结果 — 共 {len(df)} 条趋势视频，按 AI 评分排序")
 
             display_df = df[
-                ["product_id", "title", "price_gbp", "total_sales", "daily_sales",
-                 "total_reviews", "avg_rating", "video_count", "ai_score", "ai_reason"]
+                ["product_id", "title", "author", "total_sales", "video_count",
+                 "total_reviews", "ai_score", "ai_reason"]
             ].copy()
 
             display_df.columns = [
-                "商品ID", "标题", "价格 (£)", "总销量",
-                "日增销量", "评论数", "评分", "关联视频数",
+                "视频ID", "标题", "作者", "播放量",
+                "点赞数", "评论数",
                 "AI 评分", "AI 评语",
             ]
 
-            display_df["价格 (£)"] = display_df["价格 (£)"].apply(lambda x: f"£{x:.2f}")
-            display_df["评分"] = display_df["评分"].apply(lambda x: f"{x:.2f} ⭐")
+            def _fmt_count(v):
+                try:
+                    v = int(v)
+                except (TypeError, ValueError):
+                    return "—"
+                if v >= 1_000_000:
+                    return f"{v/1_000_000:.1f}M"
+                if v >= 1_000:
+                    return f"{v/1_000:.1f}K"
+                return str(v)
+
+            display_df["播放量"] = display_df["播放量"].apply(_fmt_count)
+            display_df["点赞数"] = display_df["点赞数"].apply(_fmt_count)
+            display_df["评论数"] = display_df["评论数"].apply(_fmt_count)
 
             def _style_score(val):
                 if val >= 80:
@@ -194,8 +206,8 @@ def _render_analysis_page():
             styled = (
                 display_df.style
                 .apply(_highlight_row, axis=1)
-                .applymap(_style_score, subset=["AI 评分"])
-                .format({"AI 评分": "{}/100", "总销量": "{:,}", "日增销量": "{:,}"})
+                .map(_style_score, subset=["AI 评分"])
+                .format({"AI 评分": "{}/100"})
             )
 
             st.dataframe(
@@ -234,28 +246,27 @@ def _render_analysis_page():
 # ═══════════════════════════════════════════════════════════════
 
 def _render_detail_panel(product: dict):
-    """渲染详情侧边栏：销量趋势图 + AI 分析。"""
+    """渲染详情侧边栏：热度指标 + AI 分析。"""
     st.subheader(f"📦 {product.get('title', '商品')[:40]}")
     st.caption(f"ID: {product.get('product_id', '无')}")
+    if product.get("author"):
+        st.caption(f"👤 作者: @{product['author']}")
 
     # 核心指标卡片
     m1, m2, m3 = st.columns(3)
     m1.metric("AI 评分", f"{product.get('ai_score', 0)}/100")
-    m2.metric("价格", f"£{product.get('price_gbp', 0):.2f}")
-    delta = product.get("daily_sales", 0)
-    m3.metric("日增销量", f"{delta:,}", delta=f"+{delta}" if delta > 0 else "0")
+    m2.metric("播放量", f"{product.get('total_sales', 0):,}")
+    m3.metric("点赞数", f"{product.get('video_count', 0):,}")
 
     # 更多指标
     r1, r2, r3 = st.columns(3)
-    r1.metric("总销量", f"{product.get('total_sales', 0):,}")
-    r2.metric("评论数", f"{product.get('total_reviews', 0):,}")
-    r3.metric("评分", f"{product.get('avg_rating', 0):.2f} ⭐")
+    r1.metric("评论数", f"{product.get('total_reviews', 0):,}")
+    r2.metric("关联视频", f"{product.get('daily_sales', 0):,}")
+    r3.metric("热度指数", f"{product.get('avg_rating', 0):.1f}")
 
-    st.metric("关联视频数", f"{product.get('video_count', 0):,}")
-
-    # ── 销量趋势图 ───────────────────────────────────────
+    # ── 热度趋势图 ───────────────────────────────────────
     st.markdown("---")
-    st.subheader("📈 销量趋势（近 7 天）")
+    st.subheader("📈 热度趋势（近 7 天）")
 
     _draw_sales_trend(product)
 
@@ -283,9 +294,9 @@ def _render_detail_panel(product: dict):
 
 
 def _draw_sales_trend(product: dict):
-    """绘制模拟/真实销量趋势折线图。"""
-    base = product.get("total_sales", 100)
-    daily = product.get("daily_sales", 10)
+    """绘制热度趋势折线图（基于点赞/播放数据）。"""
+    base = product.get("video_count", product.get("total_sales", 100)) or 100
+    daily = product.get("daily_sales", 10) or 10
 
     # 从现有数据构建 7 天模拟趋势
     dates = pd.date_range(end=datetime.now(), periods=7, freq="D")
@@ -294,19 +305,19 @@ def _draw_sales_trend(product: dict):
         for i in range(7)
     ]
 
-    trend_df = pd.DataFrame({"日期": dates, "总销量": daily_values})
+    trend_df = pd.DataFrame({"日期": dates, "热度值": daily_values})
 
     fig = px.line(
         trend_df,
         x="日期",
-        y="总销量",
+        y="热度值",
         markers=True,
-        title="销量趋势（7 天预估）",
+        title="热度趋势（7 天预估）",
     )
     fig.update_layout(
         height=250,
         margin=dict(l=20, r=20, t=30, b=20),
-        yaxis_title="销量",
+        yaxis_title="热度值",
         xaxis_title="",
     )
     fig.update_traces(line_color="#28a745", line_width=3)
