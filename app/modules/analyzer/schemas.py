@@ -8,12 +8,13 @@ from pydantic import BaseModel, Field
 class AnalysisInput(BaseModel):
     product_id: str
     title: str
-    price_gbp: float
-    total_sales: int
-    daily_sales: int
-    total_reviews: int
-    avg_rating: float
-    video_count: int
+    author: str = ""
+    price_gbp: float = 0.0
+    total_sales: int = 0
+    daily_sales: int = 0
+    total_reviews: int = 0
+    avg_rating: float = 0.0
+    video_count: int = 0
 
 
 class AnalysisResult(BaseModel):

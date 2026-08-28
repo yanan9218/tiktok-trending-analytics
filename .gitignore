@@ -27,3 +27,6 @@ checkpoint.json
 test_*.py
 data_dump.json
 data/
+
+# Runtime logs
+*.log
